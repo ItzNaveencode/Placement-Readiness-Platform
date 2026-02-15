@@ -15,6 +15,8 @@ export interface AnalysisResult {
     jdText: string;
     extractedSkills: { category: string; skills: string[] }[];
     readinessScore: number;
+    baseReadinessScore: number;
+    skillConfidenceMap: Record<string, 'know' | 'practice'>;
     checklist: { round: string; items: string[] }[];
     plan: { day: string; tasks: string[] }[];
     questions: string[];
@@ -111,6 +113,12 @@ export const analyzeJD = (company: string, role: string, jdText: string): Analys
     }
 
 
+    // Initialize all skills as "practice" by default
+    const skillConfidenceMap: Record<string, 'know' | 'practice'> = {};
+    extractedSkills.flatMap(s => s.skills).forEach(skill => {
+        skillConfidenceMap[skill] = 'practice';
+    });
+
     return {
         id: uuidv4(),
         createdAt: new Date().toISOString(),
@@ -119,6 +127,8 @@ export const analyzeJD = (company: string, role: string, jdText: string): Analys
         jdText,
         extractedSkills,
         readinessScore: score,
+        baseReadinessScore: score,
+        skillConfidenceMap,
         checklist,
         plan,
         questions: questions.slice(0, 10)
@@ -139,4 +149,13 @@ export const getHistory = (): AnalysisResult[] => {
 export const getAnalysis = (id: string): AnalysisResult | null => {
     const history = getHistory();
     return history.find(item => item.id === id) || null;
+};
+
+export const updateAnalysis = (updated: AnalysisResult) => {
+    const history = getHistory();
+    const idx = history.findIndex(item => item.id === updated.id);
+    if (idx !== -1) {
+        history[idx] = updated;
+        localStorage.setItem('placement_readiness_history', JSON.stringify(history));
+    }
 };

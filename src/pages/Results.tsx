@@ -1,14 +1,15 @@
 import { useParams, useNavigate } from 'react-router-dom';
-import { getAnalysis, getHistory } from '../lib/analyzer';
+import { getAnalysis, getHistory, updateAnalysis } from '../lib/analyzer';
 import type { AnalysisResult } from '../lib/analyzer';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
-import { ArrowLeft, CheckCircle2, BookOpen, Calendar, HelpCircle, Target } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowLeft, CheckCircle2, BookOpen, Calendar, HelpCircle, Target, Copy, Download, Check, Zap } from 'lucide-react';
+import { useEffect, useState, useCallback } from 'react';
 
 export const Results = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const [result, setResult] = useState<AnalysisResult | null>(null);
+    const [copiedField, setCopiedField] = useState<string | null>(null);
 
     useEffect(() => {
         if (id) {
@@ -19,6 +20,85 @@ export const Results = () => {
             if (history.length > 0) setResult(history[0]);
         }
     }, [id]);
+
+    // Recalculate live score based on confidence toggles
+    const calculateLiveScore = useCallback((r: AnalysisResult): number => {
+        const base = r.baseReadinessScore ?? r.readinessScore;
+        const allSkills = r.extractedSkills.flatMap(s => s.skills);
+        let delta = 0;
+        allSkills.forEach(skill => {
+            const conf = r.skillConfidenceMap?.[skill];
+            if (conf === 'know') delta += 2;
+            else delta -= 2;
+        });
+        return Math.max(0, Math.min(100, base + delta));
+    }, []);
+
+    const toggleSkillConfidence = (skill: string) => {
+        if (!result) return;
+        const current = result.skillConfidenceMap?.[skill] || 'practice';
+        const next = current === 'know' ? 'practice' : 'know';
+        const updated: AnalysisResult = {
+            ...result,
+            skillConfidenceMap: { ...result.skillConfidenceMap, [skill]: next },
+        };
+        updated.readinessScore = calculateLiveScore(updated);
+        setResult(updated);
+        updateAnalysis(updated);
+    };
+
+    const copyToClipboard = (text: string, field: string) => {
+        navigator.clipboard.writeText(text);
+        setCopiedField(field);
+        setTimeout(() => setCopiedField(null), 2000);
+    };
+
+    const formatPlanText = (r: AnalysisResult): string => {
+        return r.plan.map(d => `${d.day}\n${d.tasks.map(t => `  • ${t}`).join('\n')}`).join('\n\n');
+    };
+
+    const formatChecklistText = (r: AnalysisResult): string => {
+        return r.checklist.map(rd => `${rd.round}\n${rd.items.map(i => `  ☐ ${i}`).join('\n')}`).join('\n\n');
+    };
+
+    const formatQuestionsText = (r: AnalysisResult): string => {
+        return r.questions.map((q, i) => `${i + 1}. ${q}`).join('\n');
+    };
+
+    const downloadAsTxt = (r: AnalysisResult) => {
+        const allSkills = r.extractedSkills.map(g => `${g.category}: ${g.skills.join(', ')}`).join('\n');
+        const content = [
+            `PLACEMENT READINESS REPORT`,
+            `========================`,
+            `Company: ${r.company || 'N/A'}`,
+            `Role: ${r.role || 'N/A'}`,
+            `Date: ${new Date(r.createdAt).toLocaleDateString()}`,
+            `Readiness Score: ${r.readinessScore}/100`,
+            ``,
+            `EXTRACTED SKILLS`,
+            `----------------`,
+            allSkills,
+            ``,
+            `ROUND-WISE CHECKLIST`,
+            `--------------------`,
+            formatChecklistText(r),
+            ``,
+            `7-DAY PREPARATION PLAN`,
+            `----------------------`,
+            formatPlanText(r),
+            ``,
+            `10 LIKELY INTERVIEW QUESTIONS`,
+            `-----------------------------`,
+            formatQuestionsText(r),
+        ].join('\n');
+        const blob = new Blob([content], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${r.company || 'analysis'}-${r.role || 'report'}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
 
     if (!result) {
         return (
@@ -33,8 +113,23 @@ export const Results = () => {
         );
     }
 
-    const scoreColor = result.readinessScore >= 75 ? 'text-emerald-600' : result.readinessScore >= 50 ? 'text-amber-600' : 'text-red-600';
-    const scoreRingColor = result.readinessScore >= 75 ? 'stroke-emerald-500' : result.readinessScore >= 50 ? 'stroke-amber-500' : 'stroke-red-500';
+    const liveScore = result.readinessScore;
+    const scoreColor = liveScore >= 75 ? 'text-emerald-600' : liveScore >= 50 ? 'text-amber-600' : 'text-red-600';
+    const scoreRingColor = liveScore >= 75 ? 'stroke-emerald-500' : liveScore >= 50 ? 'stroke-amber-500' : 'stroke-red-500';
+
+    const weakSkills = result.extractedSkills
+        .flatMap(g => g.skills)
+        .filter(s => (result.skillConfidenceMap?.[s] || 'practice') === 'practice')
+        .slice(0, 3);
+
+    const CopyButton = ({ text, field, label }: { text: string; field: string; label: string }) => (
+        <button
+            onClick={() => copyToClipboard(text, field)}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 hover:border-indigo-200 hover:text-indigo-600 transition-all"
+        >
+            {copiedField === field ? <><Check className="w-3 h-3 text-emerald-500" /> Copied!</> : <><Copy className="w-3 h-3" /> {label}</>}
+        </button>
+    );
 
     return (
         <div className="max-w-5xl mx-auto pb-12">
@@ -53,28 +148,58 @@ export const Results = () => {
                         <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
                             <circle cx="50" cy="50" r="42" stroke="#E5E7EB" strokeWidth="8" fill="transparent" />
                             <circle cx="50" cy="50" r="42" className={scoreRingColor} strokeWidth="8" fill="transparent"
-                                strokeDasharray={2 * Math.PI * 42} strokeDashoffset={2 * Math.PI * 42 * (1 - result.readinessScore / 100)} strokeLinecap="round" />
+                                strokeDasharray={2 * Math.PI * 42} strokeDashoffset={2 * Math.PI * 42 * (1 - liveScore / 100)} strokeLinecap="round"
+                                style={{ transition: 'stroke-dashoffset 0.5s ease' }} />
                         </svg>
-                        <span className={`absolute inset-0 flex items-center justify-center text-xl font-bold ${scoreColor}`}>{result.readinessScore}</span>
+                        <span className={`absolute inset-0 flex items-center justify-center text-xl font-bold transition-colors ${scoreColor}`}>{liveScore}</span>
                     </div>
                     <div>
                         <p className="text-sm font-medium text-gray-700">Readiness Score</p>
-                        <p className="text-xs text-gray-400">out of 100</p>
+                        <p className="text-xs text-gray-400">out of 100 &middot; live</p>
                     </div>
                 </div>
             </div>
 
-            {/* Skills */}
+            {/* Export Bar */}
+            <div className="flex flex-wrap gap-2 mb-6">
+                <CopyButton text={formatPlanText(result)} field="plan" label="Copy 7-day plan" />
+                <CopyButton text={formatChecklistText(result)} field="checklist" label="Copy round checklist" />
+                <CopyButton text={formatQuestionsText(result)} field="questions" label="Copy 10 questions" />
+                <button
+                    onClick={() => downloadAsTxt(result)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors"
+                >
+                    <Download className="w-3 h-3" /> Download as TXT
+                </button>
+            </div>
+
+            {/* Skills with Toggles */}
             <Card className="mb-6">
-                <CardHeader><CardTitle className="flex items-center gap-2"><Target className="w-5 h-5 text-indigo-600" /> Extracted Skills</CardTitle></CardHeader>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2"><Target className="w-5 h-5 text-indigo-600" /> Extracted Skills</CardTitle>
+                    <p className="text-xs text-gray-400 mt-1">Click a skill to toggle between "I know this" and "Need practice". Score updates live.</p>
+                </CardHeader>
                 <CardContent>
                     {result.extractedSkills.map((group) => (
-                        <div key={group.category} className="mb-4 last:mb-0">
+                        <div key={group.category} className="mb-5 last:mb-0">
                             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{group.category}</p>
                             <div className="flex flex-wrap gap-2">
-                                {group.skills.map((skill) => (
-                                    <span key={skill} className="px-3 py-1 bg-indigo-50 text-indigo-700 text-sm font-medium rounded-full border border-indigo-100">{skill}</span>
-                                ))}
+                                {group.skills.map((skill) => {
+                                    const conf = result.skillConfidenceMap?.[skill] || 'practice';
+                                    const isKnown = conf === 'know';
+                                    return (
+                                        <button
+                                            key={skill}
+                                            onClick={() => toggleSkillConfidence(skill)}
+                                            className={`px-3 py-1.5 text-sm font-medium rounded-full border transition-all duration-200 cursor-pointer ${isKnown
+                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                                                }`}
+                                        >
+                                            {isKnown ? '✓' : '○'} {skill}
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </div>
                     ))}
@@ -137,6 +262,29 @@ export const Results = () => {
                     </ol>
                 </CardContent>
             </Card>
+
+            {/* Action Next Box */}
+            {weakSkills.length > 0 && (
+                <Card className="mt-6 border-indigo-200 bg-indigo-50/50">
+                    <CardContent className="p-6">
+                        <div className="flex items-start gap-4">
+                            <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0">
+                                <Zap className="w-5 h-5 text-indigo-600" />
+                            </div>
+                            <div>
+                                <h3 className="font-semibold text-indigo-900 text-lg mb-2">Action Next</h3>
+                                <p className="text-sm text-indigo-700 mb-3">Your top areas that need practice:</p>
+                                <div className="flex flex-wrap gap-2 mb-4">
+                                    {weakSkills.map(s => (
+                                        <span key={s} className="px-3 py-1 bg-white text-amber-700 text-sm font-medium rounded-full border border-amber-200">{s}</span>
+                                    ))}
+                                </div>
+                                <p className="text-sm font-medium text-indigo-800">→ Start Day 1 plan now.</p>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
         </div>
     );
 };
