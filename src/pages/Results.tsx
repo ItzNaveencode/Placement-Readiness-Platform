@@ -2,7 +2,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { getAnalysis, getHistory, updateAnalysis } from '../lib/analyzer';
 import type { AnalysisResult } from '../lib/analyzer';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
-import { ArrowLeft, CheckCircle2, BookOpen, Calendar, HelpCircle, Target, Copy, Download, Check, Zap } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, BookOpen, Calendar, HelpCircle, Target, Copy, Download, Check, Zap, Building2, Info, GitBranch } from 'lucide-react';
 import { useEffect, useState, useCallback } from 'react';
 
 export const Results = () => {
@@ -173,6 +173,78 @@ export const Results = () => {
                 </button>
             </div>
 
+            {/* Company Intel */}
+            {result.companyIntel && (
+                <Card className="mb-6 border-slate-200">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2"><Building2 className="w-5 h-5 text-slate-600" /> Company Intel</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                            <div className="bg-slate-50 rounded-lg p-4">
+                                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Industry</p>
+                                <p className="text-sm font-medium text-slate-800">{result.companyIntel.industry}</p>
+                            </div>
+                            <div className="bg-slate-50 rounded-lg p-4">
+                                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Company Size</p>
+                                <p className="text-sm font-medium text-slate-800">
+                                    <span className={`inline-flex px-2 py-0.5 rounded text-xs font-bold mr-2 ${result.companyIntel.sizeCategory === 'Enterprise' ? 'bg-blue-100 text-blue-700' :
+                                        result.companyIntel.sizeCategory === 'Mid-size' ? 'bg-purple-100 text-purple-700' :
+                                            'bg-emerald-100 text-emerald-700'
+                                        }`}>{result.companyIntel.sizeCategory}</span>
+                                    {result.companyIntel.sizeCategory === 'Enterprise' ? '2000+ employees' :
+                                        result.companyIntel.sizeCategory === 'Mid-size' ? '200–2000 employees' :
+                                            '<200 employees'}
+                                </p>
+                            </div>
+                            <div className="bg-slate-50 rounded-lg p-4">
+                                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Company</p>
+                                <p className="text-sm font-medium text-slate-800">{result.companyIntel.name}</p>
+                            </div>
+                        </div>
+                        <div className="bg-amber-50 border border-amber-100 rounded-lg p-4">
+                            <p className="text-xs font-semibold text-amber-700 uppercase tracking-wider mb-1.5">Typical Hiring Focus</p>
+                            <p className="text-sm text-amber-900 leading-relaxed">{result.companyIntel.hiringFocus}</p>
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
+
+            {/* Round Mapping Timeline */}
+            {result.roundMapping && result.roundMapping.length > 0 && (
+                <Card className="mb-6">
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2"><GitBranch className="w-5 h-5 text-violet-600" /> Interview Round Mapping</CardTitle>
+                        <p className="text-xs text-gray-400 mt-1">Predicted round flow based on {result.companyIntel?.sizeCategory || 'company'} hiring pattern + detected skills.</p>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="relative">
+                            {result.roundMapping.map((round, idx) => (
+                                <div key={idx} className="relative pl-8 pb-8 last:pb-0">
+                                    {/* Timeline line */}
+                                    {idx < result.roundMapping.length - 1 && (
+                                        <div className="absolute left-[11px] top-6 bottom-0 w-0.5 bg-gradient-to-b from-violet-300 to-violet-100"></div>
+                                    )}
+                                    {/* Timeline dot */}
+                                    <div className="absolute left-0 top-1 w-6 h-6 rounded-full bg-violet-100 border-2 border-violet-400 flex items-center justify-center">
+                                        <span className="text-xs font-bold text-violet-700">{idx + 1}</span>
+                                    </div>
+                                    {/* Content */}
+                                    <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 hover:border-violet-200 transition-colors">
+                                        <h4 className="font-semibold text-gray-900 mb-1">{round.name}</h4>
+                                        <p className="text-sm text-gray-600 mb-2">{round.focus}</p>
+                                        <div className="flex items-start gap-2 bg-violet-50 rounded-lg p-3">
+                                            <Info className="w-4 h-4 text-violet-500 mt-0.5 flex-shrink-0" />
+                                            <p className="text-xs text-violet-800 leading-relaxed"><strong>Why this matters:</strong> {round.whyItMatters}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
+
             {/* Skills with Toggles */}
             <Card className="mb-6">
                 <CardHeader>
@@ -192,8 +264,8 @@ export const Results = () => {
                                             key={skill}
                                             onClick={() => toggleSkillConfidence(skill)}
                                             className={`px-3 py-1.5 text-sm font-medium rounded-full border transition-all duration-200 cursor-pointer ${isKnown
-                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                                : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
                                                 }`}
                                         >
                                             {isKnown ? '✓' : '○'} {skill}
@@ -285,6 +357,9 @@ export const Results = () => {
                     </CardContent>
                 </Card>
             )}
+
+            {/* Demo Mode Note */}
+            <p className="text-center text-xs text-gray-400 mt-8 mb-2">Demo Mode: Company intel and round mapping generated heuristically. No external data used.</p>
         </div>
     );
 };
