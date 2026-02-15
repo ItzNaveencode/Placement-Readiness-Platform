@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from 'react-router-dom';
-import { getAnalysis, getHistory, updateAnalysis } from '../lib/analyzer';
+import { getAnalysis, getHistory, updateAnalysis, flattenSkills, skillsToGroups } from '../lib/analyzer';
 import type { AnalysisResult } from '../lib/analyzer';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/card';
 import { ArrowLeft, CheckCircle2, BookOpen, Calendar, HelpCircle, Target, Copy, Download, Check, Zap, Building2, Info, GitBranch } from 'lucide-react';
@@ -22,9 +22,9 @@ export const Results = () => {
     }, [id]);
 
     // Recalculate live score based on confidence toggles
-    const calculateLiveScore = useCallback((r: AnalysisResult): number => {
-        const base = r.baseReadinessScore ?? r.readinessScore;
-        const allSkills = r.extractedSkills.flatMap(s => s.skills);
+    const calculateFinalScore = useCallback((r: AnalysisResult): number => {
+        const base = r.baseScore ?? 35;
+        const allSkills = flattenSkills(r.extractedSkills);
         let delta = 0;
         allSkills.forEach(skill => {
             const conf = r.skillConfidenceMap?.[skill];
@@ -42,7 +42,7 @@ export const Results = () => {
             ...result,
             skillConfidenceMap: { ...result.skillConfidenceMap, [skill]: next },
         };
-        updated.readinessScore = calculateLiveScore(updated);
+        updated.finalScore = calculateFinalScore(updated);
         setResult(updated);
         updateAnalysis(updated);
     };
@@ -54,30 +54,31 @@ export const Results = () => {
     };
 
     const formatPlanText = (r: AnalysisResult): string => {
-        return r.plan.map(d => `${d.day}\n${d.tasks.map(t => `  • ${t}`).join('\n')}`).join('\n\n');
+        return (r.plan7Days || []).map(d => `${d.day} — ${d.focus}\n${d.tasks.map(t => `  • ${t}`).join('\n')}`).join('\n\n');
     };
 
     const formatChecklistText = (r: AnalysisResult): string => {
-        return r.checklist.map(rd => `${rd.round}\n${rd.items.map(i => `  ☐ ${i}`).join('\n')}`).join('\n\n');
+        return (r.checklist || []).map(rd => `${rd.roundTitle}\n${rd.items.map(i => `  ☐ ${i}`).join('\n')}`).join('\n\n');
     };
 
     const formatQuestionsText = (r: AnalysisResult): string => {
-        return r.questions.map((q, i) => `${i + 1}. ${q}`).join('\n');
+        return (r.questions || []).map((q, i) => `${i + 1}. ${q}`).join('\n');
     };
 
     const downloadAsTxt = (r: AnalysisResult) => {
-        const allSkills = r.extractedSkills.map(g => `${g.category}: ${g.skills.join(', ')}`).join('\n');
+        const groups = skillsToGroups(r.extractedSkills);
+        const allSkillsText = groups.map(g => `${g.label}: ${g.skills.join(', ')}`).join('\n');
         const content = [
             `PLACEMENT READINESS REPORT`,
             `========================`,
             `Company: ${r.company || 'N/A'}`,
             `Role: ${r.role || 'N/A'}`,
             `Date: ${new Date(r.createdAt).toLocaleDateString()}`,
-            `Readiness Score: ${r.readinessScore}/100`,
+            `Readiness Score: ${r.finalScore}/100 (base: ${r.baseScore})`,
             ``,
             `EXTRACTED SKILLS`,
             `----------------`,
-            allSkills,
+            allSkillsText || 'No specific skills detected',
             ``,
             `ROUND-WISE CHECKLIST`,
             `--------------------`,
@@ -113,14 +114,16 @@ export const Results = () => {
         );
     }
 
-    const liveScore = result.readinessScore;
+    const liveScore = result.finalScore ?? result.baseScore ?? 0;
     const scoreColor = liveScore >= 75 ? 'text-emerald-600' : liveScore >= 50 ? 'text-amber-600' : 'text-red-600';
     const scoreRingColor = liveScore >= 75 ? 'stroke-emerald-500' : liveScore >= 50 ? 'stroke-amber-500' : 'stroke-red-500';
 
-    const weakSkills = result.extractedSkills
-        .flatMap(g => g.skills)
+    const allSkillsList = flattenSkills(result.extractedSkills);
+    const weakSkills = allSkillsList
         .filter(s => (result.skillConfidenceMap?.[s] || 'practice') === 'practice')
         .slice(0, 3);
+
+    const skillGroups = skillsToGroups(result.extractedSkills);
 
     const CopyButton = ({ text, field, label }: { text: string; field: string; label: string }) => (
         <button
@@ -189,8 +192,8 @@ export const Results = () => {
                                 <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Company Size</p>
                                 <p className="text-sm font-medium text-slate-800">
                                     <span className={`inline-flex px-2 py-0.5 rounded text-xs font-bold mr-2 ${result.companyIntel.sizeCategory === 'Enterprise' ? 'bg-blue-100 text-blue-700' :
-                                        result.companyIntel.sizeCategory === 'Mid-size' ? 'bg-purple-100 text-purple-700' :
-                                            'bg-emerald-100 text-emerald-700'
+                                            result.companyIntel.sizeCategory === 'Mid-size' ? 'bg-purple-100 text-purple-700' :
+                                                'bg-emerald-100 text-emerald-700'
                                         }`}>{result.companyIntel.sizeCategory}</span>
                                     {result.companyIntel.sizeCategory === 'Enterprise' ? '2000+ employees' :
                                         result.companyIntel.sizeCategory === 'Mid-size' ? '200–2000 employees' :
@@ -199,7 +202,7 @@ export const Results = () => {
                             </div>
                             <div className="bg-slate-50 rounded-lg p-4">
                                 <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Company</p>
-                                <p className="text-sm font-medium text-slate-800">{result.companyIntel.name}</p>
+                                <p className="text-sm font-medium text-slate-800">{result.companyIntel.name || 'Not specified'}</p>
                             </div>
                         </div>
                         <div className="bg-amber-50 border border-amber-100 rounded-lg p-4">
@@ -221,18 +224,15 @@ export const Results = () => {
                         <div className="relative">
                             {result.roundMapping.map((round, idx) => (
                                 <div key={idx} className="relative pl-8 pb-8 last:pb-0">
-                                    {/* Timeline line */}
                                     {idx < result.roundMapping.length - 1 && (
                                         <div className="absolute left-[11px] top-6 bottom-0 w-0.5 bg-gradient-to-b from-violet-300 to-violet-100"></div>
                                     )}
-                                    {/* Timeline dot */}
                                     <div className="absolute left-0 top-1 w-6 h-6 rounded-full bg-violet-100 border-2 border-violet-400 flex items-center justify-center">
                                         <span className="text-xs font-bold text-violet-700">{idx + 1}</span>
                                     </div>
-                                    {/* Content */}
                                     <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 hover:border-violet-200 transition-colors">
-                                        <h4 className="font-semibold text-gray-900 mb-1">{round.name}</h4>
-                                        <p className="text-sm text-gray-600 mb-2">{round.focus}</p>
+                                        <h4 className="font-semibold text-gray-900 mb-1">{round.roundTitle}</h4>
+                                        <p className="text-sm text-gray-600 mb-2">{round.focusAreas.join(', ')}</p>
                                         <div className="flex items-start gap-2 bg-violet-50 rounded-lg p-3">
                                             <Info className="w-4 h-4 text-violet-500 mt-0.5 flex-shrink-0" />
                                             <p className="text-xs text-violet-800 leading-relaxed"><strong>Why this matters:</strong> {round.whyItMatters}</p>
@@ -252,9 +252,9 @@ export const Results = () => {
                     <p className="text-xs text-gray-400 mt-1">Click a skill to toggle between "I know this" and "Need practice". Score updates live.</p>
                 </CardHeader>
                 <CardContent>
-                    {result.extractedSkills.map((group) => (
-                        <div key={group.category} className="mb-5 last:mb-0">
-                            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{group.category}</p>
+                    {skillGroups.map((group) => (
+                        <div key={group.label} className="mb-5 last:mb-0">
+                            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{group.label}</p>
                             <div className="flex flex-wrap gap-2">
                                 {group.skills.map((skill) => {
                                     const conf = result.skillConfidenceMap?.[skill] || 'practice';
@@ -264,8 +264,8 @@ export const Results = () => {
                                             key={skill}
                                             onClick={() => toggleSkillConfidence(skill)}
                                             className={`px-3 py-1.5 text-sm font-medium rounded-full border transition-all duration-200 cursor-pointer ${isKnown
-                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                                                : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
                                                 }`}
                                         >
                                             {isKnown ? '✓' : '○'} {skill}
@@ -283,9 +283,9 @@ export const Results = () => {
                 <Card>
                     <CardHeader><CardTitle className="flex items-center gap-2"><CheckCircle2 className="w-5 h-5 text-emerald-600" /> Round-wise Checklist</CardTitle></CardHeader>
                     <CardContent className="space-y-5">
-                        {result.checklist.map((round) => (
-                            <div key={round.round}>
-                                <h4 className="font-semibold text-gray-800 mb-2">{round.round}</h4>
+                        {(result.checklist || []).map((round) => (
+                            <div key={round.roundTitle}>
+                                <h4 className="font-semibold text-gray-800 mb-2">{round.roundTitle}</h4>
                                 <ul className="space-y-1.5">
                                     {round.items.map((item, i) => (
                                         <li key={i} className="flex items-start gap-2 text-sm text-gray-600">
@@ -303,9 +303,10 @@ export const Results = () => {
                 <Card>
                     <CardHeader><CardTitle className="flex items-center gap-2"><Calendar className="w-5 h-5 text-blue-600" /> 7-Day Preparation Plan</CardTitle></CardHeader>
                     <CardContent className="space-y-5">
-                        {result.plan.map((day) => (
+                        {(result.plan7Days || []).map((day) => (
                             <div key={day.day}>
-                                <h4 className="font-semibold text-gray-800 mb-2">{day.day}</h4>
+                                <h4 className="font-semibold text-gray-800 mb-1">{day.day}</h4>
+                                <p className="text-xs text-indigo-500 font-medium mb-2">Focus: {day.focus}</p>
                                 <ul className="space-y-1.5">
                                     {day.tasks.map((task, i) => (
                                         <li key={i} className="flex items-start gap-2 text-sm text-gray-600">
@@ -325,7 +326,7 @@ export const Results = () => {
                 <CardHeader><CardTitle className="flex items-center gap-2"><BookOpen className="w-5 h-5 text-purple-600" /> 10 Likely Interview Questions</CardTitle></CardHeader>
                 <CardContent>
                     <ol className="space-y-3">
-                        {result.questions.map((q, i) => (
+                        {(result.questions || []).map((q, i) => (
                             <li key={i} className="flex gap-3 text-sm text-gray-700">
                                 <span className="flex-shrink-0 w-6 h-6 rounded-full bg-purple-50 text-purple-700 flex items-center justify-center font-semibold text-xs">{i + 1}</span>
                                 {q}

@@ -1,13 +1,18 @@
 import { v4 as uuidv4 } from 'uuid';
 
-export type SkillCategory = 'Core CS' | 'Languages' | 'Web' | 'Data' | 'Cloud/DevOps' | 'Testing';
-
-export interface Skill {
-    name: string;
-    category: SkillCategory;
-}
+// ================== STRICT SCHEMA ==================
 
 export type CompanySize = 'Startup' | 'Mid-size' | 'Enterprise';
+
+export interface ExtractedSkills {
+    coreCS: string[];
+    languages: string[];
+    web: string[];
+    data: string[];
+    cloud: string[];
+    testing: string[];
+    other: string[];
+}
 
 export interface CompanyIntel {
     name: string;
@@ -17,43 +22,57 @@ export interface CompanyIntel {
 }
 
 export interface RoundMapEntry {
-    name: string;
-    focus: string;
+    roundTitle: string;
+    focusAreas: string[];
     whyItMatters: string;
+}
+
+export interface ChecklistEntry {
+    roundTitle: string;
+    items: string[];
+}
+
+export interface PlanDayEntry {
+    day: string;
+    focus: string;
+    tasks: string[];
 }
 
 export interface AnalysisResult {
     id: string;
     createdAt: string;
+    updatedAt: string;
     company: string;
     role: string;
     jdText: string;
-    extractedSkills: { category: string; skills: string[] }[];
-    readinessScore: number;
-    baseReadinessScore: number;
+    extractedSkills: ExtractedSkills;
     skillConfidenceMap: Record<string, 'know' | 'practice'>;
-    checklist: { round: string; items: string[] }[];
-    plan: { day: string; tasks: string[] }[];
-    questions: string[];
+    baseScore: number;
+    finalScore: number;
     companyIntel: CompanyIntel;
     roundMapping: RoundMapEntry[];
+    checklist: ChecklistEntry[];
+    plan7Days: PlanDayEntry[];
+    questions: string[];
 }
 
-const SKILL_KEYWORDS: Record<SkillCategory, string[]> = {
-    'Core CS': ['DSA', 'Data Structures', 'Algorithms', 'OOP', 'Object Oriented', 'DBMS', 'Database Management', 'OS', 'Operating Systems', 'Networks', 'Computer Networks'],
-    'Languages': ['Java', 'Python', 'JavaScript', 'TypeScript', 'C++', 'C#', 'Go', 'Golang', 'Ruby', 'Swift', 'Kotlin', 'Rust', 'PHP'],
-    'Web': ['React', 'Next.js', 'Node.js', 'Express', 'REST', 'API', 'GraphQL', 'HTML', 'CSS', 'Tailwind', 'Redux', 'Vue', 'Angular'],
-    'Data': ['SQL', 'NoSQL', 'MongoDB', 'PostgreSQL', 'MySQL', 'Redis', 'Cassandra', 'Elasticsearch', 'Kafka'],
-    'Cloud/DevOps': ['AWS', 'Azure', 'GCP', 'Docker', 'Kubernetes', 'K8s', 'CI/CD', 'Jenkins', 'Linux', 'Bash', 'Shell', 'Terraform'],
-    'Testing': ['Selenium', 'Cypress', 'Playwright', 'Jest', 'Mocha', 'JUnit', 'PyTest', 'TDD', 'BDD']
+// ================== SKILL KEYWORDS ==================
+
+const SKILL_KEYWORDS: Record<keyof Omit<ExtractedSkills, 'other'>, string[]> = {
+    coreCS: ['DSA', 'Data Structures', 'Algorithms', 'OOP', 'Object Oriented', 'DBMS', 'Database Management', 'OS', 'Operating Systems', 'Networks', 'Computer Networks'],
+    languages: ['Java', 'Python', 'JavaScript', 'TypeScript', 'C++', 'C#', 'Go', 'Golang', 'Ruby', 'Swift', 'Kotlin', 'Rust', 'PHP'],
+    web: ['React', 'Next.js', 'Node.js', 'Express', 'REST', 'API', 'GraphQL', 'HTML', 'CSS', 'Tailwind', 'Redux', 'Vue', 'Angular'],
+    data: ['SQL', 'NoSQL', 'MongoDB', 'PostgreSQL', 'MySQL', 'Redis', 'Cassandra', 'Elasticsearch', 'Kafka'],
+    cloud: ['AWS', 'Azure', 'GCP', 'Docker', 'Kubernetes', 'K8s', 'CI/CD', 'Jenkins', 'Linux', 'Bash', 'Shell', 'Terraform'],
+    testing: ['Selenium', 'Cypress', 'Playwright', 'Jest', 'Mocha', 'JUnit', 'PyTest', 'TDD', 'BDD']
 };
 
-// --- Company Intel Heuristics ---
+// ================== COMPANY HEURISTICS ==================
 
 const ENTERPRISE_COMPANIES = [
     'google', 'amazon', 'microsoft', 'meta', 'apple', 'netflix', 'infosys', 'tcs',
     'wipro', 'hcl', 'cognizant', 'accenture', 'deloitte', 'ibm', 'oracle', 'samsung',
-    'flipkart', 'paytm', 'uber', 'salesforce', 'adobe', 'intuit', 'paypal', 'Goldman Sachs',
+    'flipkart', 'paytm', 'uber', 'salesforce', 'adobe', 'intuit', 'paypal', 'goldman sachs',
     'jpmorgan', 'morgan stanley', 'capgemini', 'tech mahindra', 'mindtree', 'lti',
     'persistent', 'mphasis', 'virtusa', 'zoho', 'freshworks', 'thoughtworks',
     'atlassian', 'vmware', 'qualcomm', 'intel', 'cisco', 'dell'
@@ -79,6 +98,7 @@ const INDUSTRY_MAP: Record<string, string> = {
 
 function inferCompanySize(company: string): CompanySize {
     const lower = company.toLowerCase().trim();
+    if (!lower) return 'Startup';
     if (ENTERPRISE_COMPANIES.some(c => lower.includes(c))) return 'Enterprise';
     if (MIDSIZE_COMPANIES.some(c => lower.includes(c))) return 'Mid-size';
     return 'Startup';
@@ -106,81 +126,81 @@ function getHiringFocus(size: CompanySize): string {
 function generateCompanyIntel(company: string): CompanyIntel {
     const size = inferCompanySize(company);
     return {
-        name: company || 'Unknown Company',
+        name: company || '',
         industry: inferIndustry(company),
         sizeCategory: size,
         hiringFocus: getHiringFocus(size)
     };
 }
 
-// --- Round Mapping Engine ---
+// ================== ROUND MAPPING ENGINE ==================
 
-function generateRoundMapping(
-    companySize: CompanySize,
-    extractedSkills: { category: string; skills: string[] }[]
-): RoundMapEntry[] {
-    const categories = extractedSkills.map(s => s.category);
-    const hasDSA = categories.includes('Core CS');
-    const hasWeb = categories.includes('Web');
-    const hasDevOps = categories.includes('Cloud/DevOps');
-    const hasData = categories.includes('Data');
-    const skillList = extractedSkills.flatMap(s => s.skills);
+function generateRoundMapping(companySize: CompanySize, skills: ExtractedSkills): RoundMapEntry[] {
+    const hasDSA = skills.coreCS.length > 0;
+    const hasWeb = skills.web.length > 0;
+    const hasDevOps = skills.cloud.length > 0;
+    const hasData = skills.data.length > 0;
+    const webSkills = skills.web.filter(s => ['React', 'Node.js', 'Vue', 'Angular', 'Next.js'].includes(s));
 
     if (companySize === 'Enterprise') {
         const rounds: RoundMapEntry[] = [
             {
-                name: 'Round 1: Online Assessment',
-                focus: hasDSA
-                    ? 'DSA (Arrays, Strings, Trees) + Aptitude + MCQs on Core CS'
-                    : 'Aptitude, Logical Reasoning, Basic Coding MCQs',
+                roundTitle: 'Round 1: Online Assessment',
+                focusAreas: hasDSA
+                    ? ['DSA (Arrays, Strings, Trees)', 'Aptitude', 'MCQs on Core CS']
+                    : ['Aptitude', 'Logical Reasoning', 'Basic Coding MCQs'],
                 whyItMatters: 'This is the screening gate. Most candidates are eliminated here. A strong DSA foundation and time management are critical. Practice timed coding problems.'
             },
             {
-                name: 'Round 2: Technical Interview — DSA + Core CS',
-                focus: `Live coding (${hasDSA ? 'medium-hard DSA' : 'basic problem solving'}), ${hasData ? 'SQL queries, ' : ''}OOP concepts, DBMS normalization, OS scheduling`,
+                roundTitle: 'Round 2: Technical Interview — DSA + Core CS',
+                focusAreas: [
+                    hasDSA ? 'Medium-hard DSA live coding' : 'Basic problem solving',
+                    ...(hasData ? ['SQL queries'] : []),
+                    'OOP concepts', 'DBMS normalization', 'OS scheduling'
+                ],
                 whyItMatters: 'The interviewer evaluates your thought process, not just the final answer. Explain your approach before coding. Handle edge cases. Discuss time/space complexity.'
             },
             {
-                name: 'Round 3: Technical Interview — Projects + Stack',
-                focus: `Project deep dive, ${hasWeb ? 'React/Node architecture, API design, ' : ''}${hasDevOps ? 'deployment pipelines, Docker, ' : ''}system design basics`,
+                roundTitle: 'Round 3: Technical Interview — Projects + Stack',
+                focusAreas: [
+                    'Project deep dive',
+                    ...(hasWeb ? ['React/Node architecture', 'API design'] : []),
+                    ...(hasDevOps ? ['Deployment pipelines', 'Docker'] : []),
+                    'System design basics'
+                ],
                 whyItMatters: 'This round tests real-world application. Know your projects inside-out — be ready to explain architecture decisions, trade-offs, and what you would improve.'
             },
             {
-                name: 'Round 4: Managerial / HR',
-                focus: 'Behavioral questions, "Why this company?", salary discussion, team fit assessment',
+                roundTitle: 'Round 4: Managerial / HR',
+                focusAreas: ['Behavioral questions', '"Why this company?"', 'Salary discussion', 'Team fit assessment'],
                 whyItMatters: 'Often underestimated. Prepare STAR-format stories (Situation, Task, Action, Result) for leadership, conflict, and failure scenarios. Research the company culture.'
             }
         ];
-
-        // Add optional round for large tech companies with system design
-        if (skillList.some(s => ['AWS', 'Docker', 'Kubernetes', 'GCP', 'Azure'].includes(s))) {
-            rounds.splice(3, 0, {
-                name: 'Round 3.5: System Design (Optional)',
-                focus: 'Scalable systems, load balancing, database design, microservices, caching strategies',
-                whyItMatters: 'For senior roles or top-tier companies. Even if brief, showing system thinking sets you apart. Draw diagrams, discuss trade-offs, mention real tools.'
-            });
-        }
-
         return rounds;
     }
 
     if (companySize === 'Mid-size') {
         return [
             {
-                name: 'Round 1: Coding Challenge',
-                focus: hasDSA
-                    ? 'DSA problems (medium difficulty) + basic system design'
-                    : `Practical coding in ${skillList.slice(0, 3).join(', ') || 'preferred language'}`,
+                roundTitle: 'Round 1: Coding Challenge',
+                focusAreas: hasDSA
+                    ? ['DSA problems (medium difficulty)', 'Basic system design']
+                    : ['Practical coding in preferred language'],
                 whyItMatters: 'Mid-size companies test practical coding ability. Problems are often more realistic than pure DSA — expect API design, data transformation, or mini-project tasks.'
             },
             {
-                name: 'Round 2: Technical Deep Dive',
-                focus: `${hasWeb ? 'Frontend/backend architecture, state management, ' : ''}${hasData ? 'database design, queries, ' : ''}${hasDevOps ? 'CI/CD setup, cloud deployment, ' : ''}project walkthrough`,
+                roundTitle: 'Round 2: Technical Deep Dive',
+                focusAreas: [
+                    ...(hasWeb ? ['Frontend/backend architecture', 'State management'] : []),
+                    ...(hasData ? ['Database design', 'Queries'] : []),
+                    ...(hasDevOps ? ['CI/CD setup', 'Cloud deployment'] : []),
+                    'Project walkthrough'
+                ],
                 whyItMatters: 'The interviewer wants to know you can build things. Walk through your best project, explain decisions, and discuss what you learned from mistakes.'
             },
             {
-                name: 'Round 3: System Discussion + Culture Fit',
-                focus: 'High-level system design, team collaboration, growth mindset, ownership mentality',
+                roundTitle: 'Round 3: System Discussion + Culture Fit',
+                focusAreas: ['High-level system design', 'Team collaboration', 'Growth mindset', 'Ownership mentality'],
                 whyItMatters: 'Culture fit matters a lot in growing companies. Show that you can own problems end-to-end, collaborate well, and learn quickly. Be genuine.'
             }
         ];
@@ -189,91 +209,145 @@ function generateRoundMapping(
     // Startup
     return [
         {
-            name: 'Round 1: Practical Coding Task',
-            focus: hasWeb
-                ? `Build a small feature using ${skillList.filter(s => ['React', 'Node.js', 'Vue', 'Angular', 'Next.js'].includes(s)).join('/') || 'your stack'}`
-                : `Hands-on coding task in ${skillList.slice(0, 3).join(', ') || 'any language'}`,
+            roundTitle: 'Round 1: Practical Coding Task',
+            focusAreas: hasWeb
+                ? [`Build a small feature using ${webSkills.join('/') || 'your stack'}`]
+                : ['Hands-on coding task in any language'],
             whyItMatters: 'Startups want to see you build. This round often involves a take-home or live task. Focus on clean code, working solution, and good structure over perfection.'
         },
         {
-            name: 'Round 2: System & Architecture Discussion',
-            focus: `How you would design features, ${hasData ? 'database schema choices, ' : ''}${hasDevOps ? 'deployment strategy, ' : ''}API contracts, error handling`,
+            roundTitle: 'Round 2: System & Architecture Discussion',
+            focusAreas: [
+                'How you would design features',
+                ...(hasData ? ['Database schema choices'] : []),
+                ...(hasDevOps ? ['Deployment strategy'] : []),
+                'API contracts', 'Error handling'
+            ],
             whyItMatters: 'Founders and CTOs want builders who think about the whole picture. Discuss trade-offs, scaling considerations, and why you chose specific tools.'
         },
         {
-            name: 'Round 3: Culture Fit + Founder Chat',
-            focus: 'Motivation, "why a startup?", ability to handle ambiguity, learning speed, ownership',
+            roundTitle: 'Round 3: Culture Fit + Founder Chat',
+            focusAreas: ['Motivation', '"Why a startup?"', 'Ability to handle ambiguity', 'Learning speed', 'Ownership'],
             whyItMatters: 'At a startup, every hire shapes the culture. Show passion for the problem, willingness to wear multiple hats, and a strong bias for action.'
         }
     ];
 }
 
-// --- Main Analyzer ---
+// ================== HELPERS ==================
+
+/** Flatten ExtractedSkills into a single string array */
+export function flattenSkills(skills: ExtractedSkills): string[] {
+    return [
+        ...skills.coreCS,
+        ...skills.languages,
+        ...skills.web,
+        ...skills.data,
+        ...skills.cloud,
+        ...skills.testing,
+        ...skills.other
+    ];
+}
+
+/** Convert ExtractedSkills to label->skills[] pairs for display */
+export function skillsToGroups(skills: ExtractedSkills): { label: string; skills: string[] }[] {
+    const map: { key: keyof ExtractedSkills; label: string }[] = [
+        { key: 'coreCS', label: 'Core CS' },
+        { key: 'languages', label: 'Languages' },
+        { key: 'web', label: 'Web' },
+        { key: 'data', label: 'Data' },
+        { key: 'cloud', label: 'Cloud / DevOps' },
+        { key: 'testing', label: 'Testing' },
+        { key: 'other', label: 'Other' }
+    ];
+    return map.filter(m => skills[m.key].length > 0).map(m => ({ label: m.label, skills: skills[m.key] }));
+}
+
+// ================== MAIN ANALYZER ==================
 
 export const analyzeJD = (company: string, role: string, jdText: string): AnalysisResult => {
-    const extractedSkills: { category: string; skills: string[] }[] = [];
-    let totalSkillsFound = 0;
     const lowerJD = jdText.toLowerCase();
+    const now = new Date().toISOString();
 
     // 1. Skill Extraction
-    Object.entries(SKILL_KEYWORDS).forEach(([category, keywords]) => {
-        const found = keywords.filter(keyword => lowerJD.includes(keyword.toLowerCase()));
-        if (found.length > 0) {
-            extractedSkills.push({ category, skills: [...new Set(found)] });
-            totalSkillsFound += found.length;
-        }
+    const extractedSkills: ExtractedSkills = {
+        coreCS: [], languages: [], web: [], data: [], cloud: [], testing: [], other: []
+    };
+
+    (Object.keys(SKILL_KEYWORDS) as (keyof typeof SKILL_KEYWORDS)[]).forEach(category => {
+        const found = SKILL_KEYWORDS[category].filter(kw => lowerJD.includes(kw.toLowerCase()));
+        extractedSkills[category] = [...new Set(found)];
     });
 
-    if (extractedSkills.length === 0) {
-        extractedSkills.push({ category: 'General', skills: ['General fresher stack'] });
+    // 2. Fallback if no skills detected
+    const totalSkills = flattenSkills(extractedSkills).length;
+    if (totalSkills === 0) {
+        extractedSkills.other = ['Communication', 'Problem solving', 'Basic coding', 'Projects'];
     }
 
-    // 2. Readiness Score
-    let score = 35;
-    score += extractedSkills.length * 5;
-    if (company.trim()) score += 10;
-    if (role.trim()) score += 10;
-    if (jdText.length > 800) score += 10;
-    score = Math.min(score, 100);
+    // 3. Readiness Score
+    const categoriesDetected = (Object.values(extractedSkills) as string[][]).filter(a => a.length > 0).length;
+    let baseScore = 35;
+    baseScore += categoriesDetected * 5;
+    if (company.trim()) baseScore += 10;
+    if (role.trim()) baseScore += 10;
+    if (jdText.length > 800) baseScore += 10;
+    baseScore = Math.min(baseScore, 100);
 
-    // 3. Company Intel
+    // 4. Confidence map — all "practice" by default
+    const skillConfidenceMap: Record<string, 'know' | 'practice'> = {};
+    flattenSkills(extractedSkills).forEach(skill => {
+        skillConfidenceMap[skill] = 'practice';
+    });
+
+    // finalScore starts same as baseScore (lives are applied in UI)
+    const finalScore = baseScore;
+
+    // 5. Company Intel
     const companyIntel = generateCompanyIntel(company);
 
-    // 4. Round Mapping
+    // 6. Round Mapping
     const roundMapping = generateRoundMapping(companyIntel.sizeCategory, extractedSkills);
 
-    // 5. Round-wise Checklist
-    const checklist = [
-        { round: 'Round 1: Aptitude / Basics', items: ['Quantitative Aptitude', 'Logical Reasoning', 'Verbal Ability', 'Resume Walkthrough', 'Basic Behavioral Questions'] },
-        { round: 'Round 2: DSA + Core CS', items: ['Array & String Manipulation', 'LinkedList & Trees', 'Time Complexity Analysis', 'OOP Principles (Polymorphism, Inheritance)', 'DBMS Normalization & SQL Queries'] },
-        { round: 'Round 3: Tech Interview', items: ['Project Deep Dive', 'System Design Basics', 'API Design', 'Live Coding (1 question)', 'Tech Stack Specifics'] },
-        { round: 'Round 4: Managerial / HR', items: ['Strength & Weaknesses', 'Why this role?', 'Salary Expectation', 'Team Conflict Resolution', 'Questions for the Interviewer'] }
+    // 7. Checklist
+    const checklist: ChecklistEntry[] = [
+        { roundTitle: 'Round 1: Aptitude / Basics', items: ['Quantitative Aptitude', 'Logical Reasoning', 'Verbal Ability', 'Resume Walkthrough', 'Basic Behavioral Questions'] },
+        { roundTitle: 'Round 2: DSA + Core CS', items: ['Array & String Manipulation', 'LinkedList & Trees', 'Time Complexity Analysis', 'OOP Principles (Polymorphism, Inheritance)', 'DBMS Normalization & SQL Queries'] },
+        { roundTitle: 'Round 3: Tech Interview', items: ['Project Deep Dive', 'System Design Basics', 'API Design', 'Live Coding (1 question)', 'Tech Stack Specifics'] },
+        { roundTitle: 'Round 4: Managerial / HR', items: ['Strength & Weaknesses', 'Why this role?', 'Salary Expectation', 'Team Conflict Resolution', 'Questions for the Interviewer'] }
     ];
 
-    if (extractedSkills.some(s => s.category === 'Web')) {
-        checklist[2].items.push('Frontend Optimization');
-        checklist[2].items.push('React/Node Event Loop');
+    if (extractedSkills.web.length > 0) {
+        checklist[2].items.push('Frontend Optimization', 'React/Node Event Loop');
     }
-    if (extractedSkills.some(s => s.category === 'Cloud/DevOps')) {
-        checklist[2].items.push('Deployment Pipelines');
-        checklist[2].items.push('Containerization Concepts');
+    if (extractedSkills.cloud.length > 0) {
+        checklist[2].items.push('Deployment Pipelines', 'Containerization Concepts');
+    }
+    // Fallback checklist adjustments
+    if (totalSkills === 0) {
+        checklist[1].items = ['General coding exercises', 'Basic OOP concepts', 'Simple SQL queries', 'Problem decomposition'];
+        checklist[2].items = ['Project walkthrough', 'Communication skills', 'Explaining your thought process'];
     }
 
-    // 6. 7-Day Plan
-    const plan = [
-        { day: 'Day 1-2', tasks: ['Revise Core CS Concepts (OS, DBMS, CN)', 'Practice 10 Easy DSA Problems', 'Update Resume with Keywords'] },
-        { day: 'Day 3-4', tasks: ['Focus on Medium LeetCode Problems', 'Deep Dive into Tech Stack (React/Node/Java)', 'Build/Polish 1 Key Project'] },
-        { day: 'Day 5', tasks: ['System Design Basics (Scalability, Load Balancing)', 'Mock Interview (Peer or AI)', 'Review behavioral answers'] },
-        { day: 'Day 6', tasks: ['Full mock test (timed)', 'Analyze weak areas from mock', 'Read extraction engineering blogs'] },
-        { day: 'Day 7', tasks: ['Revision of notes', 'Rest & Mindset Preparation', 'Company Research'] }
+    // 8. 7-Day Plan
+    const plan7Days: PlanDayEntry[] = [
+        { day: 'Day 1-2', focus: 'Foundations', tasks: ['Revise Core CS Concepts (OS, DBMS, CN)', 'Practice 10 Easy DSA Problems', 'Update Resume with Keywords'] },
+        { day: 'Day 3-4', focus: 'Stack Deep Dive', tasks: ['Focus on Medium LeetCode Problems', 'Deep Dive into Tech Stack (React/Node/Java)', 'Build/Polish 1 Key Project'] },
+        { day: 'Day 5', focus: 'System Design & Mock', tasks: ['System Design Basics (Scalability, Load Balancing)', 'Mock Interview (Peer or AI)', 'Review behavioral answers'] },
+        { day: 'Day 6', focus: 'Mock Testing', tasks: ['Full mock test (timed)', 'Analyze weak areas from mock', 'Read engineering blogs'] },
+        { day: 'Day 7', focus: 'Final Prep', tasks: ['Revision of notes', 'Rest & Mindset Preparation', 'Company Research'] }
     ];
 
-    if (extractedSkills.some(s => s.category === 'Web')) {
-        plan[1].tasks.push('Review React Hooks & Lifecycle');
+    if (extractedSkills.web.length > 0) {
+        plan7Days[1].tasks.push('Review React Hooks & Lifecycle');
+    }
+    // Fallback plan adjustments
+    if (totalSkills === 0) {
+        plan7Days[0].tasks = ['Review basic programming concepts', 'Practice simple coding problems', 'Update resume'];
+        plan7Days[1].tasks = ['Study common interview patterns', 'Explore project ideas', 'Practice communication'];
     }
 
-    // 7. 10 Likely Questions
-    const questions = [
+    // 9. 10 Likely Questions
+    const questions: string[] = [
         "Tell me about yourself.",
         "Why do you want to join " + (company || "our company") + "?",
         "Explain your final year project.",
@@ -282,51 +356,96 @@ export const analyzeJD = (company: string, role: string, jdText: string): Analys
         "How does a Hash Map work internally?"
     ];
 
-    const skillFlatList = extractedSkills.flatMap(s => s.skills);
-
-    if (skillFlatList.some(s => s.toLowerCase().includes('react'))) questions.push("Explain Virtual DOM and Reconciliation in React.");
-    if (skillFlatList.some(s => s.toLowerCase().includes('node'))) questions.push("How does Node.js handle concurrency (Event Loop)?");
-    if (skillFlatList.some(s => s.toLowerCase().includes('sql'))) questions.push("Write a SQL query to find the 2nd highest salary.");
-    if (skillFlatList.some(s => s.toLowerCase().includes('java'))) questions.push("Explain the difference between Interface and Abstract Class in Java.");
-    if (skillFlatList.some(s => s.toLowerCase().includes('python'))) questions.push("How is memory managed in Python?");
+    const allSkills = flattenSkills(extractedSkills);
+    if (allSkills.some(s => s.toLowerCase().includes('react'))) questions.push("Explain Virtual DOM and Reconciliation in React.");
+    if (allSkills.some(s => s.toLowerCase().includes('node'))) questions.push("How does Node.js handle concurrency (Event Loop)?");
+    if (allSkills.some(s => s.toLowerCase().includes('sql'))) questions.push("Write a SQL query to find the 2nd highest salary.");
+    if (allSkills.some(s => s.toLowerCase().includes('java'))) questions.push("Explain the difference between Interface and Abstract Class in Java.");
+    if (allSkills.some(s => s.toLowerCase().includes('python'))) questions.push("How is memory managed in Python?");
 
     while (questions.length < 10) {
         questions.push("Describe a challenging bug you fixed.");
     }
 
-    // Initialize all skills as "practice" by default
-    const skillConfidenceMap: Record<string, 'know' | 'practice'> = {};
-    extractedSkills.flatMap(s => s.skills).forEach(skill => {
-        skillConfidenceMap[skill] = 'practice';
-    });
+    // Fallback questions if no skills
+    if (totalSkills === 0) {
+        questions.length = 0;
+        questions.push(
+            "Tell me about yourself.",
+            "Walk me through a project you are proud of.",
+            "What is the difference between Stack and Queue?",
+            "Explain the concept of time complexity.",
+            "What are the SOLID principles?",
+            "Tell me about a time you worked in a team.",
+            "How do you handle tight deadlines?",
+            "What is your greatest strength?",
+            "Where do you see yourself in 5 years?",
+            "Do you have any questions for us?"
+        );
+    }
 
     return {
         id: uuidv4(),
-        createdAt: new Date().toISOString(),
-        company,
-        role,
+        createdAt: now,
+        updatedAt: now,
+        company: company || '',
+        role: role || '',
         jdText,
         extractedSkills,
-        readinessScore: score,
-        baseReadinessScore: score,
         skillConfidenceMap,
-        checklist,
-        plan,
-        questions: questions.slice(0, 10),
+        baseScore,
+        finalScore,
         companyIntel,
-        roundMapping
+        roundMapping,
+        checklist,
+        plan7Days,
+        questions: questions.slice(0, 10)
     };
 };
+
+// ================== STORAGE ==================
+
+const STORAGE_KEY = 'placement_readiness_history';
 
 export const saveAnalysis = (result: AnalysisResult) => {
     const history = getHistory();
     history.unshift(result);
-    localStorage.setItem('placement_readiness_history', JSON.stringify(history));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
 };
 
 export const getHistory = (): AnalysisResult[] => {
-    const stored = localStorage.getItem('placement_readiness_history');
-    return stored ? JSON.parse(stored) : [];
+    try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        if (!stored) return [];
+        const parsed = JSON.parse(stored);
+        if (!Array.isArray(parsed)) return [];
+        // Filter out corrupted entries (must have id + createdAt at minimum)
+        return parsed.filter((item: unknown) => {
+            if (typeof item !== 'object' || item === null) return false;
+            const entry = item as Record<string, unknown>;
+            return typeof entry.id === 'string' && typeof entry.createdAt === 'string';
+        }) as AnalysisResult[];
+    } catch {
+        return [];
+    }
+};
+
+export const getCorruptedCount = (): number => {
+    try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        if (!stored) return 0;
+        const parsed = JSON.parse(stored);
+        if (!Array.isArray(parsed)) return 0;
+        const total = parsed.length;
+        const valid = parsed.filter((item: unknown) => {
+            if (typeof item !== 'object' || item === null) return false;
+            const entry = item as Record<string, unknown>;
+            return typeof entry.id === 'string' && typeof entry.createdAt === 'string';
+        }).length;
+        return total - valid;
+    } catch {
+        return 0;
+    }
 };
 
 export const getAnalysis = (id: string): AnalysisResult | null => {
@@ -338,7 +457,7 @@ export const updateAnalysis = (updated: AnalysisResult) => {
     const history = getHistory();
     const idx = history.findIndex(item => item.id === updated.id);
     if (idx !== -1) {
-        history[idx] = updated;
-        localStorage.setItem('placement_readiness_history', JSON.stringify(history));
+        history[idx] = { ...updated, updatedAt: new Date().toISOString() };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
     }
 };
