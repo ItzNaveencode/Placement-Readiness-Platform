@@ -3,7 +3,7 @@ import {
     LayoutDashboard,
     Code2,
     FileCheck2,
-    LibraryBig,
+    Clock,
     UserCircle
 } from 'lucide-react';
 import clsx from 'clsx';
@@ -14,8 +14,8 @@ export const DashboardLayout = () => {
     const navItems = [
         { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
         { name: 'Practice', path: '/practice', icon: Code2 },
-        { name: 'Assessments', path: '/assessments', icon: FileCheck2 },
-        { name: 'Resources', path: '/resources', icon: LibraryBig },
+        { name: 'Analyze JD', path: '/assessments', icon: FileCheck2 },
+        { name: 'History', path: '/resources', icon: Clock },
         { name: 'Profile', path: '/profile', icon: UserCircle },
     ];
 
