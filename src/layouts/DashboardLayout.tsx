@@ -6,7 +6,8 @@ import {
     Clock,
     UserCircle,
     ClipboardCheck,
-    Rocket
+    Rocket,
+    Award
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -20,6 +21,7 @@ export const DashboardLayout = () => {
         { name: 'History', path: '/resources', icon: Clock },
         { name: 'Test', path: '/prp/07-test', icon: ClipboardCheck },
         { name: 'Ship', path: '/prp/08-ship', icon: Rocket },
+        { name: 'Proof', path: '/prp/proof', icon: Award },
         { name: 'Profile', path: '/profile', icon: UserCircle },
     ];
 
