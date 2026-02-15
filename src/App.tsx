@@ -6,6 +6,8 @@ import { PlaceholderPage } from './pages/PlaceholderPage';
 import { Analyzer } from './pages/Analyzer';
 import { Results } from './pages/Results';
 import { History } from './pages/History';
+import { TestChecklist } from './pages/TestChecklist';
+import { Ship } from './pages/Ship';
 
 function App() {
   return (
@@ -19,6 +21,8 @@ function App() {
         <Route path="/results" element={<Results />} />
         <Route path="/resources" element={<History />} />
         <Route path="/profile" element={<PlaceholderPage title="User Profile" />} />
+        <Route path="/prp/07-test" element={<TestChecklist />} />
+        <Route path="/prp/08-ship" element={<Ship />} />
       </Route>
     </Routes>
   );

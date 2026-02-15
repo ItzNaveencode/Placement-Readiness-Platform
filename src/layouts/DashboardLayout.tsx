@@ -4,7 +4,9 @@ import {
     Code2,
     FileCheck2,
     Clock,
-    UserCircle
+    UserCircle,
+    ClipboardCheck,
+    Rocket
 } from 'lucide-react';
 import clsx from 'clsx';
 
@@ -16,6 +18,8 @@ export const DashboardLayout = () => {
         { name: 'Practice', path: '/practice', icon: Code2 },
         { name: 'Analyze JD', path: '/assessments', icon: FileCheck2 },
         { name: 'History', path: '/resources', icon: Clock },
+        { name: 'Test', path: '/prp/07-test', icon: ClipboardCheck },
+        { name: 'Ship', path: '/prp/08-ship', icon: Rocket },
         { name: 'Profile', path: '/profile', icon: UserCircle },
     ];
 
